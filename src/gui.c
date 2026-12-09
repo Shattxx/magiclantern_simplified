@@ -63,6 +63,12 @@
 
 struct semaphore * gui_sem;
 
+/* RP personal build (rawrec_rp.c, stage 3): early hook on every event of gui_main_task, any type, before ML's own
+ * handlers and before Canon sees it. Return 0 to swallow the event (Canon never gets it), 1 to pass it on.
+ * Weak: a no-op unless a platform file defines it. */
+static int gui_early_null(struct event * event) { return 1; }
+int handle_gui_event_early(struct event * event) __attribute__((weak,alias("gui_early_null")));
+
 // return 0 if you want to block this event
 static int handle_buttons(struct event * event)
 {
@@ -137,6 +143,10 @@ void ml_gui_main_task()
 
         if (!magic_is_off())
         {
+            extern int ml_started;
+            if (ml_started && handle_gui_event_early(event) == 0) {
+                continue;       /* swallowed by the platform hook (RP: RAW video trigger) */
+            }
 
             if (event->type == 0)
             {

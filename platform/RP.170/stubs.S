@@ -1,0 +1,284 @@
+/** \file
+ * Entry points into the firmware image.
+ *
+ * These are the functions that we can call from our tasks
+ * in the Canon 1.7.0 firmware (build 4.0.5, Feb 28 2025) for the EOS RP.
+ * Ported from RP.160: addresses re-found in a 1.7.0 ROM dump, see rp-port/RAPPORT-ADRESSES.md
+ *
+ */
+/*
+ * Copyright (C) 2021 Magic Lantern Team
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the
+ * Free Software Foundation, Inc.,
+ * 51 Franklin Street, Fifth Floor,
+ * Boston, MA  02110-1301, USA.
+ */
+
+#include <stub.h>
+
+/* Using Thumb stubs everywhere to keep things simple. */
+
+//*************************************************************************************************************
+// Tier 0
+//*************************************************************************************************************
+
+/** Startup **/
+NSTUB(MAIN_FIRMWARE_ADDR, firmware_entry)
+THUMB_FN(0xE0040104, cstart)                          /* calls bzero32 and create_init_task(..., init_task, ...) */
+THUMB_FN(0xE05A9794, bzero32)                         /* zeros out a data structure */
+THUMB_FN(0xE05C27DC, create_init_task)                /* low-level DryOS initialization */
+THUMB_FN(0xE05AC224, dcache_clean)                    /* loop with MCR p15 c7,c10,1; DSB */
+THUMB_FN(0xE05AC2F8, icache_invalidate)               /* loop with MCR p15 c7,c5,1; c7,c1,6; c7,c1,0; ISB */
+
+/** ROM -> RAM remap (reclimit_rp.c, port of the EOS R fork's romremap_r.c) **/
+THUMB_FN(0xE05A824A, change_mmu_tables)               /* DACR=0x55555555, TTBR0=r0, TTBR1=r1, CONTEXTIDR=r2, TTBCR=7, TLBIALL, SCTLR.M=1 (same sequence as R 0xE0554466) */
+/* 0xDF002800-0xDF003394 is copied from ROM 0xE13EDB04 by cstart (0xE0040088) */
+THUMB_FN(0xDF002C52, _request_RPC)                    /* (func, arg): irq-off wrapper -> 0xDF002ADA (R: 0xDF002BAA) */
+THUMB_FN(0xDF002C72, clear_RPC_request)               /* irq-off wrapper -> 0xDF002BFE, clears the request (R: 0xDF002BCA) */
+THUMB_FN(0xE004022C, init_task)                       /* USER_MEM size checking, dmSetup, termDriverInit, stdlibSetup etc */
+
+/** Tasks **/
+DATA_PTR(    0x1010,  current_interrupt)               /* from interrupt handler (VBAR + 0x18); where the interrupt ID is stored */
+DATA_PTR(    0x1028,  current_task)                    /* from task_create; pointer to the current task structure */
+THUMB_FN(0xE059226E, msleep)                          /* argument is always multiple of 10 */
+THUMB_FN(0xE05DB3B2, task_create)                     /* used to start TaskMain, GuiMainTask etc */
+
+/** Misc (Optional) **/
+THUMB_FN(0xE0593B00, uart_printf)                     // The function which prints Kxxx READY.
+// THUMB_FN(0xe03b714A,  snprintf) // crashes on cam!?
+THUMB_FN(0xE006C3C8, vsnprintf)                       // prints "!!! ERROR !!!\n" on uart.
+
+//*************************************************************************************************************
+// Tier 1
+//*************************************************************************************************************
+
+/** Interrupts **/
+// THUMB_FN(0xE01F3584,  cli_spin_lock)                   /* used in AllocateMemory/FreeMemory and others */
+// DATA_PTR(   0x287FC,  isr_table_handler)               /* from interrupt handler; address of the ISR handler */
+// DATA_PTR(   0x28800,  isr_table_param)                 /* from interrupt handler; argument of the ISR handler */
+// DATA_PTR(    0x4034,  post_isr_hook)                   /* from interrupt handler; called after the ISR handler */
+// DATA_PTR(    0x4030,  pre_isr_hook)                    /* from interrupt handler; called before the ISR handler */
+
+/** File I/O **/
+THUMB_FN(0xE0587652, _FIO_CreateFile)
+THUMB_FN(0xE05875A0, _FIO_OpenFile)
+THUMB_FN(0xE0587DD6, FIO_CloseFile)
+THUMB_FN(0xE0587A2A, _FIO_ReadFile)
+THUMB_FN(0xE0587BC2, _FIO_WriteFile)
+THUMB_FN(0xE0587B04, FIO_SeekSkipFile)                // renamed to FIO_SeekSkipFile but seems to have same functionality as FIO_SeekSkipFile. TODO: check!
+// THUMB_FN(0xE05854FC, _FIO_GetFileSize)                 // renamed to FIO_AcquireFileSize and was probably called FIO_GetFileSize64 on older models.
+THUMB_FN(0xE0587F70, _FIO_GetFileSize64)                 // renamed to FIO_AcquireFileSize and was probably called FIO_GetFileSize64 on older models.
+THUMB_FN(0xE0587992, _FIO_RemoveFile)
+THUMB_FN(0xE05889D2, _FIO_RenameFile)
+THUMB_FN(0xE0588E46, _FIO_CreateDirectory)
+THUMB_FN(0xE05892B4, _FIO_FindFirstEx)
+THUMB_FN(0xE05893AA, FIO_FindNextEx)
+THUMB_FN(0xE058946C, FIO_FindClose)
+// THUMB_FN(0xE05865B6,  FIO_Flush)                       // to be called after FIO_CloseFile?
+
+/** GUI **/
+DATA_PTR(    0xFE68,  gui_task_list)       // first function after "LvRotate_StartRotateMgr" is used after WINSYS_AllocateMemory() function
+// THUMB_FN(0xE004B91C,  GUI_Control)
+THUMB_FN(0xE056D374, SetGUIRequestMode)   // "SetGUIRequestMode(0x%08x)" string on top, "NotifyGUIEvent(%d)" on bottom of function.
+// THUMB_FN(0x,  gui_init_end)             // Function does not exist on RP!
+THUMB_FN(0xE004B0CC, gui_main_task)       // Function pointer used in CreateTask with "GuiMainTask"
+DATA_PTR(    0x52FC,  gui_main_struct)     // used after "QueueClearFlg Clear" string
+THUMB_FN(0xE058506A, dialog_redraw)       // often called as last function in dialog functions
+THUMB_FN(0xE004B1FE, gui_enqueue_message) // via string "warning! QueueLength=" and "GUI::GUI.c" in one function
+
+/** Bitmap **/
+// TODO: Rendering is done via XIMR. bmp_vram_info stub is only defined for compatibility to existing code.
+//       It should not be required for RP at all! 
+DATA_PTR(    0x72258,  bmp_vram_info)                  // first VRAM buffer. */  // RP.170: NOT VERIFIED (1.6.0 value kept, compat only)
+// DATA_PTR(    0x72254,  bmp_vram_info2)              // second VRAM buffer */
+
+THUMB_FN(0xE010EFB8, XCM_GetSourceSurface)
+DATA_PTR(    0xFFD0,  _pXCM);  // FF5C (VRAM_INFO) + 1C (pXCM)
+
+/** DMA **/
+// THUMB_FN(0xE03DC006,  dma_memcpy)
+
+/** Debug messages **/
+THUMB_FN(0xE05A89F0, DryosDebugMsg)                   // lots of debug messages; format string is third argument */
+
+/** Dumper **/
+// THUMB_FN(0xE00DC99A,  dump_file)                       // tries to save a file to either "A:/%s" or "B:/%s"; calls FIO_RemoveFile/CreateFile/WriteFile/CloseFile/Flush */
+
+// ExecuteEventProcedure / can be used to call Event Procedures
+THUMB_FN(0xE0598722, call)                            // also known as ExecuteEventProcedure. Many functions called by name (lv_start, lv_stop etc) */
+
+/** GUI timers **/
+THUMB_FN(0xE05AE46A, SetHPTimerNextTick)              // above "EISSyncTimer0CBR err=(%d)" string
+THUMB_FN(0xE05AE3FA, SetHPTimerAfterNow)              // above "comAdapterDelayMicroSecond : SetHPTimerAfterNow" string
+THUMB_FN(0xE0581494, SetTimerAfter)                   // function after create semaphore "wlansdcon" string
+THUMB_FN(0xE038ABEA, CancelDateTimer)                 // "CancelDateTimer" string inside function
+THUMB_FN(0xE058154A, CancelTimer)                     // function call after "CancelTimer FocusProhibit %d"
+
+/** MPU communication **/
+// THUMB_FN(0xE05da06c,  mpu_recv)                        // passed as last argument by InitializeIntercom and eventually stored into mpu_recv_cbr
+// DATA_PTR(    0xA388,  mpu_recv_cbr)                    // mpu_recv is called indirectly through this function pointer
+DATA_PTR(   0x540C0,  mpu_recv_ring_buffer)            // ring buffer used in SIO3_ISR, subroutine that processes two chars at a time
+DATA_PTR(    0xA360,  mpu_recv_ring_buffer_tail)       // ring buffer index incremented in the above subroutine
+// THUMB_FN(0xE009B34C,  mpu_send)                        // "dwSize < TXBD_DATA_SIZE" - TODO: Function signature changed from 2 to 4 args.
+// DATA_PTR(   0x54198,  mpu_send_ring_buffer)            // ring buffer used in mpu_send
+// DATA_PTR(    0xA368,  mpu_send_ring_buffer_tail)       // ring buffer index incremented in mpu_send
+
+/** Memory allocation **/
+THUMB_FN(0xE0597ED0, _AllocateMemory)                  // "[MEM] Total = %#lx, Free = %#lx, MaxReg = %#lx"
+THUMB_FN(0xE0598088, _FreeMemory)                      // "HDRS_Terminate" called multiple times until "HDRS_Terminate : End"
+THUMB_FN(0xE0597D5A, GetMemoryInformation)            // called from AllocateMemory
+THUMB_FN(0xE0597D2E, GetSizeOfMaxRegion)              // same
+THUMB_FN(0xE0597930, _alloc_dma_memory)                // called before "@@@ ERROR NOT_ENOUGH_MEMORY\n" string ...
+THUMB_FN(0xE0597964, _free_dma_memory)                 // ... called as last instruction where "@@@ ERROR NOT_ENOUGH_MEMORY\n" string is located.
+THUMB_FN(0xE05AC398, _malloc)                          // above "can't malloc" string
+THUMB_FN(0xE05AC3D0, _free)                            // below "can't malloc string"
+
+/** Memory info **/
+THUMB_FN(0xE0741314, malloc_info)                     // "Malloc Information (%s type)\n"
+THUMB_FN(0xE0712590, memmap_info)                     // "DRYOS system object"
+THUMB_FN(0xE0190BCA, smemShowFix)                     // "--- Common Lower ----", Decomp. looks a bit weird!?
+THUMB_FN(0xE07413AC, sysmem_info)                     // "System Memory Information\n"
+
+/** Recursive locks **/
+THUMB_FN(0xE05A8390, CreateRecursiveLock)                  // Takes "PCOMNET_WINE CBMan" as argument
+THUMB_FN(0xE038A988, AcquireRecursiveLock)                 // function call after "CompleteFree:%s" string
+THUMB_FN(0xE038AA52, ReleaseRecursiveLock)                 // Last call in after "LensIf_SetLvMovSelect" string
+
+/** Semaphores **/
+THUMB_FN(0xE05A8500, create_named_semaphore)               // Takes0 "PU0Wait" string as argument
+THUMB_FN(0xE05A8676, give_semaphore)                       // called after "fcsCreateTransformCompleteCallback (%#x)" string
+THUMB_FN(0xE05A85FC, take_semaphore)                       // function call above "TakeSemaphore(%ld)" string
+THUMB_FN(0xE05A85CC, take_semaphore_now)
+
+/** Queue **/
+THUMB_FN(0xE0583668, msg_queue_create)                     // takes "DispOpeQueue" as argument
+THUMB_FN(0xE058372C, msg_queue_receive)                    // function call in the loop above "ReadTask" string
+THUMB_FN(0xE058388A, msg_queue_post)                       // function call before "TerminateDL : TryPostMessageQueue (%#x)" string
+THUMB_FN(0xE05838C0, msg_queue_count)                      // insude function where "warning! QueueLength=%d" is used
+
+/** Memory **/
+THUMB_FN(0xE061E0B8, AllocateMemoryResource)               // function call after "[RD] AllocateSize [%#x][%#x]"
+THUMB_FN(0xE061E0E6, AllocateContinuousMemoryResource)     // function call aftger "StorageAllocateContMem" string
+THUMB_FN(0xE061E114, FreeMemoryResource)                   // function call after "SETUP_WriteFile: RemoveFile ERROR(%s)"
+THUMB_FN(0xE0592DC8, AddMemoryChunk)                       // called twice in the function where "DpCreatePackMemory 0x%x %d" is used
+
+THUMB_FN(0xE0592E4C, GetFirstChunkFromSuite)               // First function called in function where "[FA] MemChunk Buff %lx, Size %ld, Offset %ld" string is located
+THUMB_FN(0xE059366C, GetNextMemoryChunk)                   // Function call before "%s : NextMemChunk is NULL"
+THUMB_FN(0xE0592C0E, GetMemoryAddressOfMemoryChunk)        // Function call before "Suite:0x%x DarkAddr1:0x%x" string
+THUMB_FN(0xE0593018, DeleteMemorySuite)                    // Function call before "ConcatDummySuite : Delete hDispHeader failed [%#x]"
+THUMB_FN(0xE05932A4, CreateMemorySuite)                    // Function call before "FM_AsyncWriteFile S %d" string
+THUMB_FN(0xE05928EA, CreateMemoryChunk)                    // Called inside function where "DpCreatePackMemory 0x%x %d" string is used
+
+// THUMB_FN(0xE0530232,  SRM_AllocateMemoryResourceFor1stJob)  // function call before take sempahore call before "SRM_AllocateMemoryResourceFor1stJob failed [%#x]" string (RP.170: was 0xe052d7c6, not a function start on 1.7.0)
+// THUMB_FN(0xE0532F28,  SRM_FreeMemoryResourceFor1stJob)      // second function call below "MEM1 is NULL" string in else block (RP.170: was 0xe05304bc)
+
+/** Tasks **/
+DATA_PTR(    0x410C,  task_dispatch_hook) // hard to explain how to find. Compare to R
+THUMB_FN(0xE00E3AC4, task_trampoline)    // see comment below:
+/*
+ * kitor / coon: task_create calls internal function (e0288364) which set up basic
+ * task structure, and part of that is call to task_trampoline_caller (e00e3ad0)
+ * (it is followed by check of caller return value).
+ * task_trampoline_caller will pass task_trampoline+1 as parameter to another
+ * function.
+ */
+THUMB_FN(0xE03C9814, _get_task_info_by_id) // function before " CORE : %d\n" string
+
+/**
+ * RGBA / Compositor functions and structures
+ */
+
+/**
+ * Things needed for CONFIG_COMPOSITOR_XCM.
+ *
+ * RP uses two layers (GUI, focus overlays). WINSYS code swaps pointer in
+ * WINSYS structure (one we know as _rgb_vram_info) to select which layer to
+ * draw.
+ *
+ * With FEATURE_COMPOSITOR_XCM we ask XCM via XCM_GetSourceSurface to give us
+ * pointer to layer 0, which is more reliable.
+ */
+THUMB_FN(0xE010EFB8, XCM_GetSourceSurface)          // by debug message
+//THUMB_FN(0xe010ed6c, XCM_MakeContext)             // by debug message. Not used in code, left for reference below.
+DATA_PTR(    0xFFD0,  _pXCM);                        // param1 to XCM_MakeContext() when called from refreshVrmsSurface()
+
+/**
+ * Stubs needed for CONFIG_XCM_DEDICATED_LAYER
+ */
+THUMB_FN(0xE0254CDC, refreshVrmsSurface);           // by debug message.
+DATA_PTR(    0xFFCC,  display_refresh_needed)        // Easy to spot in refreshVrmsSurface()
+DATA_PTR(   0x722B8,  RENDERER_LayersMetadata);   // RP.170: verified, refreshVrmsSurface uses 0x72330-0x78
+THUMB_FN(0xE010EF7E, XCM_SetSourceSurface);
+THUMB_FN(0xE010EFE8, XCM_SetSourceArea);
+THUMB_FN(0xE025505C, XOC_SetLayerEnable);
+
+/**
+ * General FEATURE_VRAM_RGBA stubs
+ *
+ * _rgb_vram_info is a pointer to first Canon RGBA buffer (GUI).
+ * On RP this is set up by RENDERER_InitializeScreen(), after MARVs are created:
+ * 'rgb_vram_info = RENDERER_LayersArr[0];'
+ */
+//THUMB_FN(0xe0331492, RENDERER_InitializeScreen)   // by debug message. Not used in code, left for reference above.
+THUMB_FN(0xE010C194, XimrExe);                      // In RefreshVrmsSurface, just before "XimrExe" debug message
+DATA_PTR(    0xFFB8,  winsys_sem);                   // Used in RefreshVrmsSurface around XimrExe call
+DATA_PTR(    0xFF74,  _rgb_vram_info);
+
+/** Uncategorized **/
+DATA_PTR(   0x12938,  sd_device)                    // Used as parameter in DryosDebugMsg with "EVICE_POWER_CYCLE bPowerDown=%d" string
+THUMB_FN(0xE06F1158, _LoadCalendarFromRTC)         // function call after "handle_LOCAL_PLUSMOVIEAUTO_REGIST_HANDLE NewCreate Handle"
+                                                    // "Private" as it now has more arguments, needs a wrapper.
+THUMB_FN(0xE0885202, ErrForCamera_handler)         // ERR70, ERR80 etc (DlgErrForCamera.c)
+
+NSTUB(    0x40D0,  task_max)
+
+/** Properties **/
+THUMB_FN(0xE0599414, _prop_cleanup)                         // function call after "faChangeCBR(ID=%#lx)" string
+THUMB_FN(0xE0598E82, prop_register_slave)                  // function call after "sdsActivate" string
+THUMB_FN(0xE0598F50, _prop_request_change)                  // function call after "update inner version string. \"%s\"" string
+
+// *** CONTINUE HERE! ***
+ 
+/** App handlers - found after 200D, but not sure if correct function start found **/
+THUMB_FN(0xE05561A8, PlayMain_handler)                     // contains "DlgPlayMain.c StartFirmInfoApp" string
+THUMB_FN(0xE06F4CF8, ShootOlcApp_handler)                  // contains "DlgOlcMainCreative.c GUI_DIAL_Event(%#x)" string
+THUMB_FN(0xE0435B08, LiveViewApp_handler)                  // contains "DlgLiveView.c During QR Request Event(0x%08X) Consume" string
+THUMB_FN(0xE07E15B2, LiveViewShutterApp_handler)           // msg: "StartLiveViewShutterApp"
+
+// See R180 stubs.s for details.
+//DATA_PTR(   0xe498,  PlayMain_dialog)                    // in PlayMain_StartPlayMain(), 0xe508 - 0x70
+//DATA_PTR(  0x15008,  ShootOlcApp_dialog)                 // in StartShootOlcApp()
+DATA_PTR(    0x14854,  LiveViewApp_dialog)                 // in StartLiveViewApp(), 0x14840 + 0x4
+//DATA_PTR(  0x1e488,  LiveViewShutterApp_dialog)          // in StartLiveViewShutterApp(), not sure if needed
+//DATA_PTR(  0x16338,  PlayMovieGuideApp_dialog)           // in PlayMovieGuide_Start()
+
+/**
+ * STUFF BELOW IS WRONG!
+ **/
+/** App handlers **/
+THUMB_FN(0x00000000,  PlayMovieGuideApp_handler)            // needed for CONFIG_QEMU
+
+THUMB_FN(0x00000000,  fsuDecodePartitionTable) // this is called in one place in 50D, 0xffb0a18c,
+                                               // and that function is easy to find in 200D via "CARD_EMERGENCY_STOP".
+                                               // The function called 200D looks a lot different from fsuDecodePartitionTable, however.
+                                               // Constant offsets used are the same in both, maybe fsuDPT has been partially 
+                                               // inlined in 200D?  The decompilation looks weird too, claims it just returns
+                                               // the calling param but it clearly twiddles some registers.
+                                               // TODO check how ML uses this stub, since the sig has changed.
+
+/** Optional for custom code **/
+// THUMB_FN(0xE0587F74,  LedOn)
+// THUMB_FN(0xE0587f94,  LedOff)
+// THUMB_FN(0xE057B450,  CreateEvent)                     // TODO: verify!

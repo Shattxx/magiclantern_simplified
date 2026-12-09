@@ -4979,7 +4979,8 @@ menu_redraw_task()
             
             if (!menu_redraw_blocked)
             {
-                menu_redraw_do();
+                /* RP port: hold the BMP lock for the whole redraw, so redraw_task (RGBA copy) waits for a full frame */
+                BMP_LOCK( menu_redraw_do(); )
             }
         }
     }

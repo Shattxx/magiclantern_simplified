@@ -48,6 +48,7 @@
 #define SIG_R5_152   0xf10e9902 // from E0100000
 #define SIG_R6_150   0x129372a8 // from E0100000
 #define SIG_RP_160   0xECDDA78C // from E0040000
+#define SIG_RP_170   0x674B61AC // from E0040000, computed on RP 1.7.0 (build 4.0.5) ROM dump
 #define SIG_SX70_111 0x7c81fbc1 // from 0xe004000
 #define SIG_SX740_102 0x53535fe8 // from e0040000
 #define SIG_XF605_101 0x9ab05e85 // from 0xe0100000

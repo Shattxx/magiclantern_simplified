@@ -293,7 +293,8 @@ void refresh_yuv_from_rgb_task(void *unused)
     {
         if (ml_refresh_display_needed && !ml_shutdown_requested && DISPLAY_IS_ON)
         {
-            refresh_yuv_from_rgb();
+            /* RP port: never copy a half-drawn frame (the ML menu redraws under BMP_LOCK; flicker on tab change) */
+            BMP_LOCK( if (ml_refresh_display_needed) refresh_yuv_from_rgb(); )
         }
         msleep(50); // max 20 fps refresh
     }
